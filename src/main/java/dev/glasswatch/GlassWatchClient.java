@@ -9,6 +9,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -60,6 +61,14 @@ public class GlassWatchClient implements ClientModInitializer {
     /** How long a background read may take before it gives up and closes the menu. */
     static final int HIDDEN_TIMEOUT_TICKS = 60;
 
+    /** Auto-refresh interval limits and default, in seconds. */
+    static final int AUTO_MIN_SECONDS = 10;
+    static final int AUTO_MAX_SECONDS = 600;
+    static final int AUTO_DEFAULT_SECONDS = 30;
+
+    /** Auto-refresh switches itself off after this many background refreshes in a row where no menu opened. */
+    static final int AUTO_MAX_FAILURES = 3;
+
     static final SystemToast.SystemToastId TOAST_ID = new SystemToast.SystemToastId(6000L);
 
     /** Matches $1,234.50 / $12.5K / $3M / $1.2B */
@@ -70,6 +79,7 @@ public class GlassWatchClient implements ClientModInitializer {
     public static volatile GlassWatchClient INSTANCE;
 
     private Path saveFile;
+    private Path autoFile;
     private double lastPrice = -1;
 
     private int tickCounter;
@@ -83,6 +93,12 @@ public class GlassWatchClient implements ClientModInitializer {
 
     /** True = pressing the key from the world reads the orders in the background (no menu shown). */
     private boolean backgroundMode = true;
+
+    private boolean autoEnabled;
+    private int autoSeconds = AUTO_DEFAULT_SECONDS;
+    private int autoCountdown;
+    private int autoFailures;
+    private boolean awaitingFromAuto;
     private int awaitingTicks;
     private AbstractContainerMenu hiddenMenu;
     private int hiddenTicks;
@@ -94,7 +110,9 @@ public class GlassWatchClient implements ClientModInitializer {
     public void onInitializeClient() {
         INSTANCE = this;
         saveFile = FabricLoader.getInstance().getConfigDir().resolve("glasswatch.txt");
+        autoFile = FabricLoader.getInstance().getConfigDir().resolve("glasswatch-auto.txt");
         load();
+        loadAuto();
 
         refreshKey = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.glasswatch.refresh", InputConstants.KEY_LBRACKET, KeyMapping.Category.MISC),
@@ -125,6 +143,19 @@ public class GlassWatchClient implements ClientModInitializer {
                                     : "[GlassWatch] Background mode OFF: the key opens the orders menu normally."));
                             return 1;
                         }))
+                        .then(ClientCommands.literal("auto")
+                                .executes(ctx -> {
+                                    setAuto(!autoEnabled, autoSeconds);
+                                    ctx.getSource().sendFeedback(Component.literal(autoStatus()));
+                                    return 1;
+                                })
+                                .then(ClientCommands.argument("seconds",
+                                                IntegerArgumentType.integer(AUTO_MIN_SECONDS, AUTO_MAX_SECONDS))
+                                        .executes(ctx -> {
+                                            setAuto(true, IntegerArgumentType.getInteger(ctx, "seconds"));
+                                            ctx.getSource().sendFeedback(Component.literal(autoStatus()));
+                                            return 1;
+                                        })))
                         .then(ClientCommands.literal("price").executes(ctx -> {
                             ctx.getSource().sendFeedback(Component.literal(lastPrice < 0
                                     ? "[GlassWatch] No glass price saved yet."
@@ -138,9 +169,11 @@ public class GlassWatchClient implements ClientModInitializer {
     private void tick(Minecraft mc) {
         handleRefreshKey(mc);
 
-        if (awaitingTicks > 0) {
-            awaitingTicks--;
+        if (awaitingTicks > 0 && --awaitingTicks == 0) {
+            onAwaitTimeout(mc);
         }
+
+        tickAuto(mc);
 
         if (hiddenMenu != null) {
             tickHidden(mc);
@@ -232,6 +265,7 @@ public class GlassWatchClient implements ClientModInitializer {
             return false;
         }
         awaitingTicks = 0;
+        autoFailures = 0; // a menu did open, so the command works
         if (!isOrdersScreen(container)) {
             return false; // some other menu: show it normally
         }
@@ -272,11 +306,62 @@ public class GlassWatchClient implements ClientModInitializer {
             return; // a background refresh is already running
         }
 
+        sendRefresh(mc, inWorld && backgroundMode, false);
+    }
+
+    /** Sends /order glass. When hidden, the orders screen is swallowed and read in the background. */
+    private void sendRefresh(Minecraft mc, boolean hidden, boolean fromAuto) {
         refreshCooldown = REFRESH_COOLDOWN_TICKS;
-        if (inWorld && backgroundMode) {
+        if (hidden) {
             awaitingTicks = AWAIT_MENU_TICKS;
+            awaitingFromAuto = fromAuto;
         }
         mc.getConnection().sendCommand(REFRESH_COMMAND);
+    }
+
+    // ------------------------------------------------------------- auto refresh
+
+    /** Runs a hidden refresh every autoSeconds, but only while you are in the world with no screen open. */
+    private void tickAuto(Minecraft mc) {
+        if (!autoEnabled) {
+            return;
+        }
+        if (autoCountdown > 0) {
+            autoCountdown--;
+            return;
+        }
+        if (mc.player == null || mc.getConnection() == null || mc.gui.screen() != null
+                || hiddenMenu != null || awaitingTicks > 0 || refreshCooldown > 0) {
+            return; // wait until it is safe, then fire
+        }
+        autoCountdown = autoSeconds * 20;
+        sendRefresh(mc, true, true);
+    }
+
+    /** The server never opened a menu after our command. Too many in a row means something is wrong: stop. */
+    private void onAwaitTimeout(Minecraft mc) {
+        if (!awaitingFromAuto || !autoEnabled) {
+            return;
+        }
+        if (++autoFailures >= AUTO_MAX_FAILURES) {
+            setAuto(false, autoSeconds);
+            say(mc, "[GlassWatch] Auto-refresh turned off: /order glass did not open a menu "
+                    + AUTO_MAX_FAILURES + " times in a row.");
+        }
+    }
+
+    private void setAuto(boolean enabled, int seconds) {
+        autoEnabled = enabled;
+        autoSeconds = Math.max(AUTO_MIN_SECONDS, Math.min(AUTO_MAX_SECONDS, seconds));
+        autoCountdown = 20; // first run one second after switching on
+        autoFailures = 0;
+        saveAuto();
+    }
+
+    private String autoStatus() {
+        return autoEnabled
+                ? "[GlassWatch] Auto-refresh ON: every " + autoSeconds + "s while you are in the world. /glasswatch auto to turn off."
+                : "[GlassWatch] Auto-refresh OFF. /glasswatch auto turns it on, /glasswatch auto <seconds> sets the interval.";
     }
 
     private void resetScan() {
@@ -443,6 +528,27 @@ public class GlassWatchClient implements ClientModInitializer {
             }
         } catch (IOException | NumberFormatException ignored) {
             lastPrice = -1;
+        }
+    }
+
+    private void loadAuto() {
+        try {
+            if (Files.exists(autoFile)) {
+                String[] parts = Files.readString(autoFile).trim().split("\\s+");
+                autoEnabled = Boolean.parseBoolean(parts[0]);
+                autoSeconds = Math.max(AUTO_MIN_SECONDS, Math.min(AUTO_MAX_SECONDS, Integer.parseInt(parts[1])));
+                autoCountdown = 20 * 10; // give the world 10 seconds to load before the first run
+            }
+        } catch (IOException | RuntimeException ignored) {
+            autoEnabled = false;
+        }
+    }
+
+    private void saveAuto() {
+        try {
+            Files.writeString(autoFile, autoEnabled + " " + autoSeconds);
+        } catch (IOException ignored) {
+            // not worth crashing over
         }
     }
 

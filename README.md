@@ -20,6 +20,13 @@ From the world it runs in the background: the menu is never shown, the prices ar
 With the orders menu already open it just refreshes it. At most once per second.
 Turn background mode off/on with `/glasswatch background`.
 
+## Auto-refresh
+
+`/glasswatch auto` turns on a timer that runs the same hidden `/order glass` check every 30 seconds
+(`/glasswatch auto <seconds>` changes it, minimum 10). It only fires while you are in the world with no menu
+or chat open, and it turns itself off if the command stops opening a menu. The setting is remembered.
+Check your server's rules on automation first.
+
 ## Commands
 
 - `/glasswatch debug`  then open `/orders`: prints the screen title and the raw lore of a glass entry, so you can check the parser.
