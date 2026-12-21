@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -24,47 +27,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: glasswatch-jar
-          path: build/libs/glasswatch-*.jar
+          path: build/libs/glasswatch-1.0.0.jar
 
-      - name: Inspect APIs (temporary)
-        if: always()
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set +e
-          mkdir -p /tmp/fapi
-          for j in $(find ~/.gradle -name 'fabric-api-*.jar' | grep -v sources); do
-            unzip -o -j -q -d /tmp/fapi "$j" 'META-INF/jars/*.jar'
-          done
-          ls /tmp/fapi
-          MC=""
-          for j in $(find ~/.gradle $GITHUB_WORKSPACE -name '*.jar' 2>/dev/null | grep -v sources); do
-            if unzip -l "$j" 2>/dev/null | grep -q 'net/minecraft/client/Minecraft.class'; then MC="$j"; break; fi
-          done
-          echo "MC=$MC"
-          echo "=== Minecraft"
-          javap -cp "$MC" -public net.minecraft.client.Minecraft | grep -i -E 'screen|toast|Gui |gui;|getInstance|player'
-          echo "=== Gui"
-          javap -cp "$MC" -public net.minecraft.client.gui.Gui | grep -i -E 'chat|screen|toast'
-          echo "=== SystemToast"
-          javap -cp "$MC" -public net.minecraft.client.gui.components.toasts.SystemToast
-          echo "=== ChatComponent"
-          javap -cp "$MC" -public net.minecraft.client.gui.components.ChatComponent | grep -i addMessage
-          echo "=== command api classes"
-          for j in /tmp/fapi/fabric-command-api-v2*.jar; do unzip -l "$j" | grep -i 'client/command'; done
-          echo "=== ClientCommands members"
-          for c in ClientCommands ClientCommandManager FabricClientCommandSource ClientCommandRegistrationCallback; do
-            for j in /tmp/fapi/fabric-command-api-v2*.jar; do javap -cp "$j:$MC" -public net.fabricmc.fabric.api.client.command.v2.$c 2>&1 | head -30; done
-          done
-
-      - name: Inspect chat APIs (temporary)
-        if: always()
-        run: |
-          set +e
-          MC=/home/runner/.gradle/caches/fabric-loom/26.4/minecraft-client.jar
-          echo "=== ChatComponent"
-          javap -cp "$MC" -public net.minecraft.client.gui.components.ChatComponent | head -40
-          echo "=== LocalPlayer message"
-          javap -cp "$MC" -public net.minecraft.client.player.LocalPlayer | grep -i -E 'message|chat'
-          echo "=== Player message"
-          javap -cp "$MC" -public net.minecraft.world.entity.player.Player | grep -i -E 'message|chat'
-          echo "=== Entity message"
-          javap -cp "$MC" -public net.minecraft.world.entity.Entity | grep -i -E 'sendSystemMessage|message'
+          gh release create "v1.0.0-build${{ github.run_number }}" build/libs/glasswatch-1.0.0.jar \
+            --title "GlassWatch 1.0.0 (Minecraft 26.4)" \
+            --notes "Fabric mod for Minecraft 26.4. Requires Fabric API."
