@@ -19,19 +19,23 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemLore;
 
 /**
- * GlassWatch: purely passive. It only reads the container screen that YOU opened
- * (/orders), finds the glass orders, and pops a toast if the best price went up
- * since the last time it looked. It never sends commands or clicks anything.
+ * GlassWatch: reads the glass orders menu and pops a toast when the best price goes up or down.
+ *
+ * It never clicks anything. The only command it ever sends is /order glass, and only when you press
+ * the refresh key. From the world, that runs in the background: the menu is not drawn, the prices are
+ * read, and the menu is closed again.
  */
 public class GlassWatchClient implements ClientModInitializer {
 
@@ -50,11 +54,20 @@ public class GlassWatchClient implements ClientModInitializer {
     /** Minimum ticks between refreshes so a held/mashed key can't spam the server (20 ticks = 1 second). */
     static final int REFRESH_COOLDOWN_TICKS = 20;
 
+    /** How long to wait for the server to open the orders menu after the key press (20 ticks = 1 second). */
+    static final int AWAIT_MENU_TICKS = 60;
+
+    /** How long a background read may take before it gives up and closes the menu. */
+    static final int HIDDEN_TIMEOUT_TICKS = 60;
+
     static final SystemToast.SystemToastId TOAST_ID = new SystemToast.SystemToastId(6000L);
 
     /** Matches $1,234.50 / $12.5K / $3M / $1.2B */
     static final Pattern PRICE =
             Pattern.compile("\\$\\s*([0-9][0-9,]*(?:\\.[0-9]+)?)\\s*([kKmMbB])?");
+
+    /** Used by the mixin that hides the orders screen. */
+    public static volatile GlassWatchClient INSTANCE;
 
     private Path saveFile;
     private double lastPrice = -1;
@@ -68,11 +81,18 @@ public class GlassWatchClient implements ClientModInitializer {
     private boolean refreshKeyWasDown;
     private int refreshCooldown;
 
+    /** True = pressing the key from the world reads the orders in the background (no menu shown). */
+    private boolean backgroundMode = true;
+    private int awaitingTicks;
+    private AbstractContainerMenu hiddenMenu;
+    private int hiddenTicks;
+
     private boolean debugArmed;
     private int debugTicks;
 
     @Override
     public void onInitializeClient() {
+        INSTANCE = this;
         saveFile = FabricLoader.getInstance().getConfigDir().resolve("glasswatch.txt");
         load();
 
@@ -98,6 +118,13 @@ public class GlassWatchClient implements ClientModInitializer {
                                     "[GlassWatch] Saved price cleared. Next /orders visit starts fresh."));
                             return 1;
                         }))
+                        .then(ClientCommands.literal("background").executes(ctx -> {
+                            backgroundMode = !backgroundMode;
+                            ctx.getSource().sendFeedback(Component.literal(backgroundMode
+                                    ? "[GlassWatch] Background mode ON: the key reads orders without showing the menu."
+                                    : "[GlassWatch] Background mode OFF: the key opens the orders menu normally."));
+                            return 1;
+                        }))
                         .then(ClientCommands.literal("price").executes(ctx -> {
                             ctx.getSource().sendFeedback(Component.literal(lastPrice < 0
                                     ? "[GlassWatch] No glass price saved yet."
@@ -110,6 +137,15 @@ public class GlassWatchClient implements ClientModInitializer {
 
     private void tick(Minecraft mc) {
         handleRefreshKey(mc);
+
+        if (awaitingTicks > 0) {
+            awaitingTicks--;
+        }
+
+        if (hiddenMenu != null) {
+            tickHidden(mc);
+            return;
+        }
 
         if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> screen)) {
             resetScan();
@@ -130,30 +166,79 @@ public class GlassWatchClient implements ClientModInitializer {
             return;
         }
 
+        scan(mc, screen.getMenu());
+    }
+
+    /**
+     * One scan step. Returns true once a stable price has been read and evaluated.
+     * The price must stay the same for a few scans in a row, because items arrive from the server a few at a time.
+     */
+    private boolean scan(Minecraft mc, AbstractContainerMenu menu) {
         if (++tickCounter % SCAN_INTERVAL_TICKS != 0) {
-            return;
+            return false;
         }
 
-        double best = bestGlassPrice(screen);
+        double best = bestGlassPrice(menu);
         if (best < 0) {
-            return;
+            return false;
         }
 
         if (best != candidate) {
             candidate = best;
             stableScans = 0;
             handled = false;
-            return;
+            return false;
         }
         if (handled) {
-            return;
+            return false;
         }
         if (++stableScans < STABLE_SCANS_REQUIRED) {
-            return;
+            return false;
         }
 
         handled = true;
         evaluate(mc, best);
+        return true;
+    }
+
+    /** Background read: the menu is open on the server but never drawn on your screen. */
+    private void tickHidden(Minecraft mc) {
+        if (mc.player == null || mc.player.containerMenu != hiddenMenu) {
+            // The server closed it or something else replaced it. Stop quietly.
+            hiddenMenu = null;
+            resetScan();
+            return;
+        }
+
+        boolean done = scan(mc, hiddenMenu);
+        if (!done && ++hiddenTicks <= HIDDEN_TIMEOUT_TICKS) {
+            return;
+        }
+        if (!done) {
+            toast(mc, "GlassWatch", "No glass orders found");
+        }
+
+        hiddenMenu = null;
+        resetScan();
+        mc.player.closeContainer();
+    }
+
+    /**
+     * Called by GuiMixin right before any screen is shown. Returns true to swallow the orders screen
+     * (only right after the refresh key was pressed from the world, and only for the orders menu).
+     */
+    public boolean shouldHide(Screen screen) {
+        if (awaitingTicks <= 0 || !(screen instanceof AbstractContainerScreen<?> container)) {
+            return false;
+        }
+        awaitingTicks = 0;
+        if (!isOrdersScreen(container)) {
+            return false; // some other menu: show it normally
+        }
+        hiddenMenu = container.getMenu();
+        hiddenTicks = 0;
+        resetScan();
+        return true;
     }
 
     /**
@@ -178,13 +263,19 @@ public class GlassWatchClient implements ClientModInitializer {
         }
 
         var screen = mc.gui.screen();
-        boolean allowed = screen == null
-                || (screen instanceof AbstractContainerScreen<?> container && isOrdersScreen(container));
-        if (!allowed) {
+        boolean inWorld = screen == null;
+        boolean inOrders = screen instanceof AbstractContainerScreen<?> container && isOrdersScreen(container);
+        if (!inWorld && !inOrders) {
             return;
+        }
+        if (hiddenMenu != null || awaitingTicks > 0) {
+            return; // a background refresh is already running
         }
 
         refreshCooldown = REFRESH_COOLDOWN_TICKS;
+        if (inWorld && backgroundMode) {
+            awaitingTicks = AWAIT_MENU_TICKS;
+        }
         mc.getConnection().sendCommand(REFRESH_COMMAND);
     }
 
@@ -228,9 +319,9 @@ public class GlassWatchClient implements ClientModInitializer {
     }
 
     /** Highest price among all glass entries currently shown, or -1 if none / unreadable. */
-    private double bestGlassPrice(AbstractContainerScreen<?> screen) {
+    private double bestGlassPrice(AbstractContainerMenu menu) {
         double best = -1;
-        for (Slot slot : screen.getMenu().slots) {
+        for (Slot slot : menu.slots) {
             if (slot.container instanceof Inventory) {
                 continue; // skip the player's own inventory
             }

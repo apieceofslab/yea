@@ -16,7 +16,9 @@ The jar ends up in `build/libs/glasswatch-1.0.0.jar`. Drop it in your `mods` fol
 ## Refresh key
 
 Press **[** (rebind it in Options > Controls > Miscellaneous, "Refresh /order glass") to run `/order glass`.
-It works in the world or with the orders menu open, and at most once per second.
+From the world it runs in the background: the menu is never shown, the prices are read, and it closes again.
+With the orders menu already open it just refreshes it. At most once per second.
+Turn background mode off/on with `/glasswatch background`.
 
 ## Commands
 

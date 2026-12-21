@@ -1,0 +1,10 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.glasswatch.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["GuiMixin"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -3,10 +3,13 @@
   "id": "glasswatch",
   "version": "${version}",
   "name": "GlassWatch",
-  "description": "Shows a popup when the best glass order price goes up. Reads the /orders screen only while you have it open yourself.",
+  "description": "Shows a popup when the best glass order price goes up. Refresh key reads /order glass in the background.",
   "authors": ["you"],
   "license": "MIT",
   "environment": "client",
+  "mixins": [
+    { "config": "glasswatch.mixins.json", "environment": "client" }
+  ],
   "entrypoints": {
     "client": ["dev.glasswatch.GlassWatchClient"]
   },
