@@ -159,6 +159,12 @@ public class GlassWatchClient implements ClientModInitializer {
                     format(lastPrice) + "  ->  " + format(best) + String.format(Locale.ROOT, "  (+%.1f%%)", pct));
         }
 
+        if (best < lastPrice) {
+            double pct = (lastPrice - best) / lastPrice * 100.0;
+            toast(mc, "Glass price down!",
+                    format(lastPrice) + "  ->  " + format(best) + String.format(Locale.ROOT, "  (-%.1f%%)", pct));
+        }
+
         if (best != lastPrice) {
             lastPrice = best;
             save();
