@@ -35,10 +35,10 @@ public class GlassWatchClient implements ClientModInitializer {
     static final String TITLE_KEYWORD = "order";
 
     /** Scan every N ticks (20 ticks = 1 second). */
-    static final int SCAN_INTERVAL_TICKS = 10;
+    static final int SCAN_INTERVAL_TICKS = 2;
 
     /** The best price must be identical for this many scans in a row before we trust it (items load in). */
-    static final int STABLE_SCANS_REQUIRED = 3;
+    static final int STABLE_SCANS_REQUIRED = 2;
 
     static final SystemToast.SystemToastId TOAST_ID = new SystemToast.SystemToastId(6000L);
 
