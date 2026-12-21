@@ -1,0 +1,46 @@
+name: inspect
+
+on:
+  push:
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.8.0
+      - run: gradle compileJava
+      - name: Dump APIs
+        run: |
+          set +e
+          MC=/home/runner/.gradle/caches/fabric-loom/26.4/minecraft-client.jar
+          mkdir -p /tmp/fapi
+          for j in $(find ~/.gradle -name 'fabric-api-*.jar' | grep -v sources); do
+            unzip -o -j -q -d /tmp/fapi "$j" 'META-INF/jars/*.jar'
+          done
+          echo "=== KeyMapping"
+          javap -cp "$MC" -public net.minecraft.client.KeyMapping
+          echo "=== KeyMapping Category"
+          javap -cp "$MC" -public 'net.minecraft.client.KeyMapping$Category'
+          echo "=== InputConstants"
+          javap -cp "$MC" -public com.mojang.blaze3d.platform.InputConstants | grep -i -E 'isKeyDown|Type |getKey|keyCode|KEY_G|KEY_R'
+          echo "=== Window"
+          javap -cp "$MC" -public com.mojang.blaze3d.platform.Window | grep -i -E 'handle|window\('
+          echo "=== Minecraft window"
+          javap -cp "$MC" -public net.minecraft.client.Minecraft | grep -i -E 'window'
+          echo "=== ClientPacketListener command"
+          javap -cp "$MC" -public net.minecraft.client.multiplayer.ClientPacketListener | grep -i command
+          echo "=== LocalPlayer command"
+          javap -cp "$MC" -public net.minecraft.client.player.LocalPlayer | grep -i command
+          echo "=== key binding api classes"
+          for j in /tmp/fapi/fabric-key-binding-api-v1*.jar; do unzip -l "$j" | grep -E '\.class' | grep -v mixin; done
+          echo "=== key binding api members"
+          for j in /tmp/fapi/fabric-key-binding-api-v1*.jar; do
+            for c in $(unzip -l "$j" | grep -o 'net/fabricmc/fabric/api/client/keybinding/v1/[A-Za-z$]*\.class' | sed 's/\.class//; s#/#.#g'); do javap -cp "$j:$MC" -public "$c"; done
+          done
