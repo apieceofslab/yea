@@ -54,3 +54,17 @@ jobs:
           for c in ClientCommands ClientCommandManager FabricClientCommandSource ClientCommandRegistrationCallback; do
             for j in /tmp/fapi/fabric-command-api-v2*.jar; do javap -cp "$j:$MC" -public net.fabricmc.fabric.api.client.command.v2.$c 2>&1 | head -30; done
           done
+
+      - name: Inspect chat APIs (temporary)
+        if: always()
+        run: |
+          set +e
+          MC=/home/runner/.gradle/caches/fabric-loom/26.4/minecraft-client.jar
+          echo "=== ChatComponent"
+          javap -cp "$MC" -public net.minecraft.client.gui.components.ChatComponent | head -40
+          echo "=== LocalPlayer message"
+          javap -cp "$MC" -public net.minecraft.client.player.LocalPlayer | grep -i -E 'message|chat'
+          echo "=== Player message"
+          javap -cp "$MC" -public net.minecraft.world.entity.player.Player | grep -i -E 'message|chat'
+          echo "=== Entity message"
+          javap -cp "$MC" -public net.minecraft.world.entity.Entity | grep -i -E 'sendSystemMessage|message'

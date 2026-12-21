@@ -9,7 +9,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
@@ -65,22 +65,22 @@ public class GlassWatchClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
 
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
-                dispatcher.register(ClientCommandManager.literal("glasswatch")
-                        .then(ClientCommandManager.literal("debug").executes(ctx -> {
+                dispatcher.register(ClientCommands.literal("glasswatch")
+                        .then(ClientCommands.literal("debug").executes(ctx -> {
                             debugArmed = true;
                             debugTicks = 0;
                             ctx.getSource().sendFeedback(Component.literal(
                                     "[GlassWatch] Now open /orders. In ~2 seconds I'll print what I see."));
                             return 1;
                         }))
-                        .then(ClientCommandManager.literal("reset").executes(ctx -> {
+                        .then(ClientCommands.literal("reset").executes(ctx -> {
                             lastPrice = -1;
                             save();
                             ctx.getSource().sendFeedback(Component.literal(
                                     "[GlassWatch] Saved price cleared. Next /orders visit starts fresh."));
                             return 1;
                         }))
-                        .then(ClientCommandManager.literal("price").executes(ctx -> {
+                        .then(ClientCommands.literal("price").executes(ctx -> {
                             ctx.getSource().sendFeedback(Component.literal(lastPrice < 0
                                     ? "[GlassWatch] No glass price saved yet."
                                     : "[GlassWatch] Last seen best glass order: " + format(lastPrice)));
@@ -91,7 +91,7 @@ public class GlassWatchClient implements ClientModInitializer {
     // ------------------------------------------------------------------ tick
 
     private void tick(Minecraft mc) {
-        if (!(mc.screen instanceof AbstractContainerScreen<?> screen)) {
+        if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> screen)) {
             resetScan();
             debugTicks = 0;
             return;
@@ -238,7 +238,7 @@ public class GlassWatchClient implements ClientModInitializer {
     // ------------------------------------------------------------------ toast
 
     private void toast(Minecraft mc, String title, String message) {
-        SystemToast.addOrUpdate(mc.getToastManager(), TOAST_ID,
+        SystemToast.addOrUpdate(mc.gui.toastManager(), TOAST_ID,
                 Component.literal(title), Component.literal(message));
     }
 
@@ -280,7 +280,9 @@ public class GlassWatchClient implements ClientModInitializer {
     }
 
     private static void say(Minecraft mc, String text) {
-        mc.gui.getChat().addMessage(Component.literal(text));
+        if (mc.player != null) {
+            mc.player.sendSystemMessage(Component.literal(text));
+        }
     }
 
     // ------------------------------------------------------------ persistence
