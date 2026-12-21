@@ -8,11 +8,15 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingContext;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -40,6 +44,12 @@ public class GlassWatchClient implements ClientModInitializer {
     /** The best price must be identical for this many scans in a row before we trust it (items load in). */
     static final int STABLE_SCANS_REQUIRED = 2;
 
+    /** Command the refresh key runs (no leading slash). */
+    static final String REFRESH_COMMAND = "order glass";
+
+    /** Minimum ticks between refreshes so a held/mashed key can't spam the server (20 ticks = 1 second). */
+    static final int REFRESH_COOLDOWN_TICKS = 20;
+
     static final SystemToast.SystemToastId TOAST_ID = new SystemToast.SystemToastId(6000L);
 
     /** Matches $1,234.50 / $12.5K / $3M / $1.2B */
@@ -54,6 +64,10 @@ public class GlassWatchClient implements ClientModInitializer {
     private int stableScans;
     private boolean handled;
 
+    private KeyMapping refreshKey;
+    private boolean refreshKeyWasDown;
+    private int refreshCooldown;
+
     private boolean debugArmed;
     private int debugTicks;
 
@@ -61,6 +75,10 @@ public class GlassWatchClient implements ClientModInitializer {
     public void onInitializeClient() {
         saveFile = FabricLoader.getInstance().getConfigDir().resolve("glasswatch.txt");
         load();
+
+        refreshKey = KeyMappingHelper.registerKeyMapping(
+                new KeyMapping("key.glasswatch.refresh", InputConstants.KEY_G, KeyMapping.Category.MISC),
+                KeyMappingContext.ALL);
 
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
 
@@ -91,6 +109,8 @@ public class GlassWatchClient implements ClientModInitializer {
     // ------------------------------------------------------------------ tick
 
     private void tick(Minecraft mc) {
+        handleRefreshKey(mc);
+
         if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> screen)) {
             resetScan();
             debugTicks = 0;
@@ -134,6 +154,38 @@ public class GlassWatchClient implements ClientModInitializer {
 
         handled = true;
         evaluate(mc, best);
+    }
+
+    /**
+     * One key press = one /order glass. Only fires in the world or while the orders menu is open
+     * (never in chat or other screens), at most once per second.
+     */
+    private void handleRefreshKey(Minecraft mc) {
+        if (refreshCooldown > 0) {
+            refreshCooldown--;
+        }
+        if (refreshKey == null || refreshKey.isUnbound()) {
+            return;
+        }
+
+        InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(refreshKey);
+        boolean down = InputConstants.isKeyDown(bound.getValue());
+        boolean pressed = down && !refreshKeyWasDown;
+        refreshKeyWasDown = down;
+
+        if (!pressed || refreshCooldown > 0 || mc.player == null || mc.getConnection() == null) {
+            return;
+        }
+
+        var screen = mc.gui.screen();
+        boolean allowed = screen == null
+                || (screen instanceof AbstractContainerScreen<?> container && isOrdersScreen(container));
+        if (!allowed) {
+            return;
+        }
+
+        refreshCooldown = REFRESH_COOLDOWN_TICKS;
+        mc.getConnection().sendCommand(REFRESH_COMMAND);
     }
 
     private void resetScan() {

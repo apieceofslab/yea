@@ -13,6 +13,11 @@ You need JDK 25 and Gradle 9.8 (or just open this folder in IntelliJ IDEA, which
 
 The jar ends up in `build/libs/glasswatch-1.0.0.jar`. Drop it in your `mods` folder with Fabric API.
 
+## Refresh key
+
+Press **G** (rebind it in Options > Controls > Miscellaneous, "Refresh /order glass") to run `/order glass`.
+It works in the world or with the orders menu open, and at most once per second.
+
 ## Commands
 
 - `/glasswatch debug`  then open `/orders`: prints the screen title and the raw lore of a glass entry, so you can check the parser.
