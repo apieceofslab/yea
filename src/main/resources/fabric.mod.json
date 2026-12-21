@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "glasswatch",
+  "version": "${version}",
+  "name": "GlassWatch",
+  "description": "Shows a popup when the best glass order price goes up. Reads the /orders screen only while you have it open yourself.",
+  "authors": ["you"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.glasswatch.GlassWatchClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.4",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
