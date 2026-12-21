@@ -77,7 +77,7 @@ public class GlassWatchClient implements ClientModInitializer {
         load();
 
         refreshKey = KeyMappingHelper.registerKeyMapping(
-                new KeyMapping("key.glasswatch.refresh", InputConstants.KEY_G, KeyMapping.Category.MISC),
+                new KeyMapping("key.glasswatch.refresh", InputConstants.KEY_LBRACKET, KeyMapping.Category.MISC),
                 KeyMappingContext.ALL);
 
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);

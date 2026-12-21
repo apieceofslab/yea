@@ -1,0 +1,42 @@
+name: inspect
+
+on:
+  push:
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.8.0
+      - run: gradle compileJava
+      - name: Dump APIs
+        run: |
+          set +e
+          MC=/home/runner/.gradle/caches/fabric-loom/26.4/minecraft-client.jar
+          echo "=== InputConstants brackets"
+          javap -cp "$MC" -public com.mojang.blaze3d.platform.InputConstants | grep -i BRACKET
+          echo "=== Gui screen methods"
+          javap -cp "$MC" -public net.minecraft.client.gui.Gui | grep -i -E 'screen|setScreen'
+          echo "=== Minecraft screen methods"
+          javap -cp "$MC" -public net.minecraft.client.Minecraft | grep -i -E 'setScreen|screen'
+          echo "=== LocalPlayer close/containerMenu"
+          javap -cp "$MC" -public net.minecraft.client.player.LocalPlayer | grep -i -E 'close|container'
+          echo "=== Player close/containerMenu"
+          javap -cp "$MC" -public net.minecraft.world.entity.player.Player | grep -i -E 'close|containerMenu'
+          echo "=== MenuScreens"
+          javap -cp "$MC" -public net.minecraft.client.gui.screens.MenuScreens
+          echo "=== ClientPacketListener handleOpenScreen"
+          javap -cp "$MC" -public net.minecraft.client.multiplayer.ClientPacketListener | grep -i -E 'OpenScreen|ContainerClose|ContainerSetContent|ContainerSetSlot'
+          echo "=== AbstractContainerScreen public members"
+          javap -cp "$MC" -public net.minecraft.client.gui.screens.inventory.AbstractContainerScreen | grep -i -E 'getMenu|onClose|removed|render|extract'
+          echo "=== Screen render/close members"
+          javap -cp "$MC" -public net.minecraft.client.gui.screens.Screen | grep -i -E 'render|extract|onClose|removed|getTitle'
+          echo "=== mixin on classpath"
+          find ~/.gradle -name 'sponge-mixin*.jar' -o -name 'mixin-*.jar' | head -3

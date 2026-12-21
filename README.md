@@ -15,7 +15,7 @@ The jar ends up in `build/libs/glasswatch-1.0.0.jar`. Drop it in your `mods` fol
 
 ## Refresh key
 
-Press **G** (rebind it in Options > Controls > Miscellaneous, "Refresh /order glass") to run `/order glass`.
+Press **[** (rebind it in Options > Controls > Miscellaneous, "Refresh /order glass") to run `/order glass`.
 It works in the world or with the orders menu open, and at most once per second.
 
 ## Commands
